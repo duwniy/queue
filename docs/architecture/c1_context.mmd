@@ -1,0 +1,13 @@
+flowchart LR
+    Producer["Producer (TCP Client)"]
+    Worker["Worker (TCP Client)"]
+    Server["Job Queue Server\nSingle-Threaded Rust TCP Server"]
+
+    Producer -- "TCP: ADD payload" --> Server
+    Server -- "OK id / ERR" --> Producer
+
+    Worker -- "TCP: TAKE" --> Server
+    Server -- "JOB id payload / EMPTY / ERR" --> Worker
+
+    Worker -- "TCP: COMPLETED id" --> Server
+    Server -- "OK / ERR" --> Worker

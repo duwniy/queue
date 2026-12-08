@@ -1,0 +1,6 @@
+/target
+queue.log
+program.pdf
+DECISION.md
+docs/architecture/db_schema.mmd
+docs/architecture/seq_*.mmd

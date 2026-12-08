@@ -1,0 +1,19 @@
+flowchart TB
+    Clients["TCP Clients (Producer / Worker)"]
+
+    subgraph Process["Rust Server Process (Single-Threaded, std only)"]
+        Main["src/main.rs\nModule wiring, startup recovery, server launch"]
+        Server["src/server.rs\nTcpListener, line-by-line parser\nADD, TAKE, COMPLETED"]
+        Queue["src/queue.rs (Queue — Orchestrator)\nOwns jobs, next_id, timeout_secs, max_attempts\nWAL-First, lazy reclaim_expired(), Drop on remove"]
+        FM["src/file_manager.rs (FileManager)\nAppend + flush(), line-by-line read_all()\nDrops truncated tail without newline"]
+    end
+
+    Disk[("queue.log (Disk)\nAppend-Only WAL")]
+
+    Main -- "1. new() + read_all()" --> FM
+    Main -- "2. Queue::recover(entries)" --> Queue
+    Main -- "3. run(addr, queue)" --> Server
+    Clients -- "TCP text protocol" --> Server
+    Server -- "add() / take() / complete()" --> Queue
+    Queue -- "WAL-First: append(LogEntry) + flush()" --> FM
+    FM -- "Append / Read lines" --> Disk

@@ -1,0 +1,13 @@
+flowchart TB
+    Producer["Producer (TCP Client)"]
+    Worker["Worker (TCP Client)"]
+
+    subgraph System["Job Queue System"]
+        Process["Rust Server Process (RAM)\nSingle-threaded, std only\nTCP protocol + In-Memory Queue\nLazy reclaim_expired() + Drop on COMPLETED"]
+        WAL[("Append-Only Log (Disk)\nqueue.log\nWrite-Ahead Log (WAL)")]
+    end
+
+    Producer -- "TCP: ADD" --> Process
+    Worker -- "TCP: TAKE, COMPLETED" --> Process
+    Process -- "WAL-First: append + flush()" --> WAL
+    WAL -- "Startup Recovery: read lines" --> Process
