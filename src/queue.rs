@@ -1,5 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
+
+
 #[derive(Debug)]
 pub struct Job {
     id: u64,
@@ -117,6 +119,51 @@ impl Job {
         }
 
     
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test] 
+    fn test_add() {
+        let mut q = Queue::new(30, 3);
+        assert_eq!(q.add("do job".to_string()), Ok(1));
+        assert_eq!(q.add(" ".to_string()), Err(QueueError::InvalidPayload));
+        assert_eq!(q.add("\n".to_string()), Err(QueueError::InvalidPayload));
+        assert_eq!(q.add("\r".to_string()), Err(QueueError::InvalidPayload));
+    }
+
+    #[test]
+    fn test_take() {
+        let mut q = Queue::new(30, 3);
+        let a = q.add("send email".to_string());
+        assert_eq!(q.take(), Some((1, "send email".to_string())));
+
+        let b = q.add("delete db".to_string());
+        assert_eq!(q.take(), Some((2, "delete db".to_string())));
+
+        assert_eq!(q.take(), None);
+    }
+
+    #[test]
+    fn test_complete() {
+        let mut q = Queue::new(30, 3); 
+        let a = q.add("send email".to_string());
+        let b = q.add("delete db".to_string());
+        let c = q.add("check logs".to_string());
+        let aa = q.take();
+        let bb = q.take();
+
+        assert_eq!(q.complete(1), Ok(()));
+        assert_eq!(q.complete(2), Ok(()));
+        assert_eq!(q.complete(4), Err(QueueError::JobNotFound));
+        assert_eq!(q.complete(3), Err(QueueError::JobNotInProgress));
+
+        q.failed_jobs.push(Job::new(JobStatus::Failed, 3, None, "bad".to_string(), 1));
+        assert_eq!(q.complete(1), Err(QueueError::JobFailed));
     }
 
 }
