@@ -1,5 +1,8 @@
+mod file_manager;
 mod queue;
-mod server;
+mod handler;
+mod protocol;
+mod server; 
 
 fn main() {
     let mut queue = queue::Queue::new(30, 3); 

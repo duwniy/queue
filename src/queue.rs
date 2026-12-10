@@ -158,10 +158,10 @@ mod tests {
     #[test]
     fn test_take() {
         let mut q = Queue::new(30, 3);
-        let a = q.add("send email".to_string());
+        q.add("send email".to_string());
         assert_eq!(q.take(), Some((1, "send email".to_string())));
 
-        let b = q.add("delete db".to_string());
+        q.add("delete db".to_string());
         assert_eq!(q.take(), Some((2, "delete db".to_string())));
 
         assert_eq!(q.take(), None);
@@ -170,11 +170,11 @@ mod tests {
     #[test]
     fn test_complete() {
         let mut q = Queue::new(30, 3); 
-        let a = q.add("send email".to_string());
-        let b = q.add("delete db".to_string());
-        let c = q.add("check logs".to_string());
-        let aa = q.take();
-        let bb = q.take();
+        q.add("send email".to_string());
+        q.add("delete db".to_string());
+        q.add("check logs".to_string());
+        q.take();
+        q.take();
 
         assert_eq!(q.complete(1), Ok(()));
         assert_eq!(q.complete(2), Ok(()));
@@ -190,7 +190,7 @@ mod tests {
         use std::time::Duration;
         
         let mut q = Queue::new(1, 3); 
-        let a = q.add("play video".to_string()); 
+        q.add("play video".to_string()); 
 
         assert_eq!(q.take(), Some((1, "play video".to_string())));
         std::thread::sleep(Duration::from_secs(1));
