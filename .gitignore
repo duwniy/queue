@@ -1,5 +1,6 @@
 /target
 queue.log
+queue.db*
 program.pdf
 DECISION.md
 TODO.md

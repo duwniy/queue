@@ -3,11 +3,11 @@ flowchart TB
     Worker["Worker (TCP Client)"]
 
     subgraph System["Job Queue System"]
-        Process["Rust Server Process (RAM)\nSingle-threaded, std only\nTCP protocol + In-Memory Queue\nLazy reclaim_expired() + Drop on COMPLETED"]
-        WAL[("Append-Only Log (Disk)\nqueue.log\nWrite-Ahead Log (WAL)")]
+        Process["Rust Server Process (RAM)\nSingle-threaded TCP Server\n3-Container In-Memory Queue + Lazy reclaim_expired()"]
+        DB[("SQLite Event Log (Disk)\nqueue.db (table: queue_log)\nWAL mode, ACID")]
     end
 
     Producer -- "TCP: ADD" --> Process
-    Worker -- "TCP: TAKE, COMPLETED" --> Process
-    Process -- "WAL-First: append + flush()" --> WAL
-    WAL -- "Startup Recovery: read lines" --> Process
+    Worker -- "TCP: TAKE, CONFIRM" --> Process
+    Process -- "WAL-First: INSERT INTO queue_log" --> DB
+    DB -- "Startup Recovery: SELECT ORDER BY seq" --> Process

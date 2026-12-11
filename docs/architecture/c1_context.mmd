@@ -9,5 +9,5 @@ flowchart LR
     Worker -- "TCP: TAKE" --> Server
     Server -- "JOB id payload / EMPTY / ERR" --> Worker
 
-    Worker -- "TCP: COMPLETED id" --> Server
+    Worker -- "TCP: CONFIRM id" --> Server
     Server -- "OK / ERR" --> Worker

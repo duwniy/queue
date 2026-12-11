@@ -50,19 +50,23 @@ pub fn read_next_line(line: &mut String, buf_reader: &mut BufReader<TcpStream>) 
 
 pub fn response(line: &str, queue: &mut Queue) -> String {
     match parse_command(line) {
-        Ok(Command::Add(payload)) => {
-            let id = queue.add(payload);
-            format!("OK {}\n", id)
-        }
+        Ok(Command::Add(payload)) => match queue.add(payload) {
+            Ok(id) => format!("OK {}\n", id),
+            Err(QueueError::StorageError(_)) => "ERR StorageError\n".to_string(),
+            Err(_) => "ERR QueueError\n".to_string(),
+        },
         Ok(Command::Take) => match queue.take() {
-            Some((id, payload)) => format!("JOB {} {}\n", id, payload),
-            None => "EMPTY\n".to_string(),
+            Ok(Some((id, payload))) => format!("JOB {} {}\n", id, payload),
+            Ok(None) => "EMPTY\n".to_string(),
+            Err(QueueError::StorageError(_)) => "ERR StorageError\n".to_string(),
+            Err(_) => "ERR QueueError\n".to_string(),
         },
         Ok(Command::Confirm(id)) => match queue.complete(id) {
             Ok(_) => "OK\n".to_string(),
             Err(QueueError::JobNotInProgress) => "ERR JobNotInProgress\n".to_string(),
             Err(QueueError::JobFailed) => "ERR JobFailed\n".to_string(),
             Err(QueueError::JobNotFound) => "ERR JobNotFound\n".to_string(),
+            Err(QueueError::StorageError(_)) => "ERR StorageError\n".to_string(),
         },
         Err(msg) => format!("ERR {}\n", msg),
     }
@@ -71,6 +75,8 @@ pub fn response(line: &str, queue: &mut Queue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db_manager::DbManager;
+    use std::fs;
 
     #[test]
     fn test_handle_line_flow() {
@@ -83,5 +89,36 @@ mod tests {
         assert_eq!(response("CONFIRM 1\n", &mut q), "OK\n");
         assert_eq!(response("CONFIRM 1\n", &mut q), "ERR JobNotFound\n");
         assert_eq!(response("PING\n", &mut q), "ERR CommandNotFound\n");
+    }
+
+    #[test]
+    fn test_end_to_end_crash_and_restart_via_handler() {
+        let path = "/tmp/test_handler_ram_sqlite_crash.db";
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(format!("{path}-wal"));
+        let _ = fs::remove_file(format!("{path}-shm"));
+
+        {
+            let db = DbManager::new(path).unwrap();
+            let mut q = Queue::recover(Vec::new(), 30, 3, Some(db));
+
+            assert_eq!(response("ADD alpha\n", &mut q), "OK 1\n");
+            assert_eq!(response("ADD beta\n", &mut q), "OK 2\n");
+            assert_eq!(response("TAKE\n", &mut q), "JOB 1 alpha\n");
+            assert_eq!(response("CONFIRM 1\n", &mut q), "OK\n");
+        }
+
+        let db_after = DbManager::new(path).unwrap();
+        let entries = db_after.read_all().unwrap();
+        let mut q_after = Queue::recover(entries, 30, 3, Some(db_after));
+
+        assert_eq!(response("TAKE\n", &mut q_after), "JOB 2 beta\n");
+        assert_eq!(response("ADD gamma\n", &mut q_after), "OK 3\n");
+        assert_eq!(response("CONFIRM 2\n", &mut q_after), "OK\n");
+        assert_eq!(response("TAKE\n", &mut q_after), "JOB 3 gamma\n");
+
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(format!("{path}-wal"));
+        let _ = fs::remove_file(format!("{path}-shm"));
     }
 }

@@ -1,19 +1,23 @@
 flowchart TB
     Clients["TCP Clients (Producer / Worker)"]
 
-    subgraph Process["Rust Server Process (Single-Threaded, std only)"]
-        Main["src/main.rs\nModule wiring, startup recovery, server launch"]
-        Server["src/server.rs\nTcpListener, line-by-line parser\nADD, TAKE, COMPLETED"]
-        Queue["src/queue.rs (Queue — Orchestrator)\nOwns jobs, next_id, timeout_secs, max_attempts\nWAL-First, lazy reclaim_expired(), Drop on remove"]
-        FM["src/file_manager.rs (FileManager)\nAppend + flush(), line-by-line read_all()\nDrops truncated tail without newline"]
+    subgraph Process["Rust Server Process (Single-Threaded)"]
+        Main["src/main.rs\nStartup recovery + server launch"]
+        Server["src/server.rs\nTcpListener accept loop"]
+        Handler["src/handler.rs\nBufReader line loop + response formatting"]
+        Protocol["src/protocol.rs\nparse_command -> Command (Add, Take, Confirm)"]
+        Queue["src/queue.rs (Queue in RAM)\npending_jobs (VecDeque), inprogress_jobs (HashMap), failed_jobs (Vec)\nWAL-First, lazy reclaim_expired(), recover()"]
+        DBM["src/db_manager.rs (DbManager)\nSQLite append(LogEntry) + read_all()"]
     end
 
-    Disk[("queue.log (Disk)\nAppend-Only WAL")]
+    DB[("queue.db (SQLite Disk)\ntable: queue_log (WAL + FULL sync)")]
 
-    Main -- "1. new() + read_all()" --> FM
-    Main -- "2. Queue::recover(entries)" --> Queue
-    Main -- "3. run(addr, queue)" --> Server
+    Main -- "1. new('queue.db') + read_all()" --> DBM
+    Main -- "2. Queue::recover(entries, ...)" --> Queue
+    Main -- "3. run(addr, &mut queue)" --> Server
     Clients -- "TCP text protocol" --> Server
-    Server -- "add() / take() / complete()" --> Queue
-    Queue -- "WAL-First: append(LogEntry) + flush()" --> FM
-    FM -- "Append / Read lines" --> Disk
+    Server -- "handle_client(stream, queue)" --> Handler
+    Handler -- "parse_command(line)" --> Protocol
+    Handler -- "add() / take() / complete()" --> Queue
+    Queue -- "WAL-First: append(LogEntry)" --> DBM
+    DBM -- "INSERT / SELECT queue_log" --> DB

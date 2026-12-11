@@ -1,11 +1,31 @@
-mod file_manager;
-mod queue;
+mod db_manager;
 mod handler;
 mod protocol;
-mod server; 
+mod queue;
+mod server;
+
+use db_manager::DbManager;
+use queue::Queue;
 
 fn main() {
-    let mut queue = queue::Queue::new(30, 3); 
+    let db = match DbManager::new("queue.db") {
+        Ok(db) => db,
+        Err(e) => {
+            eprintln!("Failed to open database: {e}");
+            return;
+        }
+    };
+
+    let entries = match db.read_all() {
+        Ok(entries) => entries,
+        Err(e) => {
+            eprintln!("Failed to read log from database: {e}");
+            return;
+        }
+    };
+
+    let mut queue = Queue::recover(entries, 30, 3, Some(db));
+
     if let Err(e) = server::run("127.0.0.1:7878", &mut queue) {
         eprintln!("Server error: {e}");
     }
