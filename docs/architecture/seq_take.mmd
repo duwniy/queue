@@ -1,0 +1,33 @@
+sequenceDiagram
+    participant Client as TCP Client
+    participant Handler as src/handler.rs + protocol.rs
+    participant Queue as src/queue.rs (RAM Queue)
+    participant DBM as src/db_manager.rs (DbManager)
+    participant DB as queue.db (SQLite queue_log)
+
+    Client->>Handler: TAKE
+    Handler->>Queue: take()
+    Queue->>Queue: reclaim_expired() (RAM only)
+    Note over Queue: Peek front via pending_jobs.front()
+
+    alt pending_jobs is empty
+        Queue-->>Handler: Ok(None)
+        Handler-->>Client: EMPTY
+    else Front job found
+        Note over Queue: id = front.id, now = current_timestamp()
+        Queue->>DBM: append(LogEntry::Take { id, taken_at: now })
+        DBM->>DB: INSERT INTO queue_log (action='TAKE', job_id, taken_at)
+        alt SQLite error
+            DB-->>DBM: Err
+            DBM-->>Queue: Err(msg)
+            Queue-->>Handler: Err(QueueError::StorageError)
+            Handler-->>Client: ERR StorageError
+            Note over Queue: WAL-First: job stays at front of pending_jobs
+        else Commit Ok
+            DB-->>DBM: Ok
+            DBM-->>Queue: Ok(())
+            Note over Queue: pop_front() -> attempts += 1, taken_at = Some(now) -> inprogress_jobs
+            Queue-->>Handler: Ok(Some((id, payload)))
+            Handler-->>Client: JOB <id> <payload>
+        end
+    end

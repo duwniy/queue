@@ -1,0 +1,34 @@
+sequenceDiagram
+    participant Client as TCP Client
+    participant Handler as src/handler.rs + protocol.rs
+    participant Queue as src/queue.rs (RAM Queue)
+    participant DBM as src/db_manager.rs (DbManager)
+    participant DB as queue.db (SQLite queue_log)
+
+    Client->>Handler: CONFIRM <id>
+    Handler->>Queue: complete(id)
+    Queue->>Queue: reclaim_expired() (RAM only)
+
+    alt id not in inprogress_jobs
+        Note over Queue: Check pending_jobs -> JobNotInProgress, failed_jobs -> JobFailed, else JobNotFound
+        Queue-->>Handler: Err(QueueError)
+        Handler->>Handler: error_response(e)
+        Handler-->>Client: ERR <Reason>
+    else id in inprogress_jobs
+        Queue->>DBM: append(LogEntry::Confirm { id })
+        DBM->>DB: INSERT INTO queue_log (action='CONFIRM', job_id)
+        alt SQLite error
+            DB-->>DBM: Err
+            DBM-->>Queue: Err(msg)
+            Queue-->>Handler: Err(QueueError::StorageError)
+            Handler->>Handler: error_response(e)
+            Handler-->>Client: ERR StorageError
+            Note over Queue: WAL-First: job stays in inprogress_jobs
+        else Commit Ok
+            DB-->>DBM: Ok
+            DBM-->>Queue: Ok(())
+            Note over Queue: inprogress_jobs.remove(&id) -> Drop(Job) frees Heap payload
+            Queue-->>Handler: Ok(())
+            Handler-->>Client: OK
+        end
+    end

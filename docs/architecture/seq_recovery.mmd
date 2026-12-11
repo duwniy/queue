@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Main as src/main.rs
+    participant DBM as src/db_manager.rs (DbManager)
+    participant DB as queue.db (SQLite queue_log)
+    participant Queue as src/queue.rs (RAM Queue)
+    participant Server as src/server.rs
+
+    Main->>DBM: DbManager::new("queue.db")
+    DBM->>DB: Open SQLite + PRAGMA journal_mode=WAL + CREATE TABLE IF NOT EXISTS queue_log
+    DBM-->>Main: Ok(db)
+
+    Main->>DBM: db.read_all()
+    DBM->>DB: SELECT action, job_id, payload, taken_at FROM queue_log ORDER BY seq ASC
+    DB-->>DBM: Ordered rows
+    DBM-->>Main: Ok(data: Vec<LogEntry>)
+
+    Main->>Queue: Queue::recover(data, 30, 3, Some(db))
+    Note over Queue: Replay Add / Take / Confirm into 3 RAM containers
+    Note over Queue: next_id = max_id + 1, reclaim_expired()
+    Queue-->>Main: Queue
+    Main->>Server: server::run("127.0.0.1:8787", &mut queue)

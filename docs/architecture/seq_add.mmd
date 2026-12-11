@@ -1,0 +1,31 @@
+sequenceDiagram
+    participant Client as TCP Client
+    participant Handler as src/handler.rs + protocol.rs
+    participant Queue as src/queue.rs (RAM Queue)
+    participant DBM as src/db_manager.rs (DbManager)
+    participant DB as queue.db (SQLite queue_log)
+
+    Client->>Handler: ADD <payload>
+    Handler->>Handler: parse_command() validates non-empty, no \r or \n
+
+    alt Invalid payload
+        Handler-->>Client: ERR InvalidPayload
+    else Valid payload
+        Handler->>Queue: add(payload)
+        Note over Queue: id = next_id (do not increment yet)
+        Queue->>DBM: append(LogEntry::Add { id, payload })
+        DBM->>DB: INSERT INTO queue_log (action='ADD', job_id, payload)
+        alt SQLite error
+            DB-->>DBM: Err
+            DBM-->>Queue: Err(msg)
+            Queue-->>Handler: Err(QueueError::StorageError)
+            Handler-->>Client: ERR StorageError
+            Note over Queue: WAL-First: RAM pending_jobs and next_id unchanged
+        else Commit Ok
+            DB-->>DBM: Ok
+            DBM-->>Queue: Ok(())
+            Note over Queue: pending_jobs.push_back(Job), next_id += 1
+            Queue-->>Handler: Ok(id)
+            Handler-->>Client: OK <id>
+        end
+    end

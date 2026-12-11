@@ -2,9 +2,9 @@ flowchart TB
     Clients["TCP Clients (Producer / Worker)"]
 
     subgraph Process["Rust Server Process (Single-Threaded)"]
-        Main["src/main.rs\nStartup recovery + server launch"]
-        Server["src/server.rs\nTcpListener accept loop"]
-        Handler["src/handler.rs\nBufReader line loop + response formatting"]
+        Main["src/main.rs\nStartup recovery + server launch (127.0.0.1:8787)"]
+        Server["src/server.rs\nTcpListener::bind + incoming() loop"]
+        Handler["src/handler.rs\nhandle_client, response, error_response"]
         Protocol["src/protocol.rs\nparse_command -> Command (Add, Take, Confirm)"]
         Queue["src/queue.rs (Queue in RAM)\npending_jobs (VecDeque), inprogress_jobs (HashMap), failed_jobs (Vec)\nWAL-First, lazy reclaim_expired(), recover()"]
         DBM["src/db_manager.rs (DbManager)\nSQLite append(LogEntry) + read_all()"]
@@ -13,8 +13,8 @@ flowchart TB
     DB[("queue.db (SQLite Disk)\ntable: queue_log (WAL + FULL sync)")]
 
     Main -- "1. new('queue.db') + read_all()" --> DBM
-    Main -- "2. Queue::recover(entries, ...)" --> Queue
-    Main -- "3. run(addr, &mut queue)" --> Server
+    Main -- "2. Queue::recover(data, 30, 3, Some(db))" --> Queue
+    Main -- "3. run('127.0.0.1:8787', &mut queue)" --> Server
     Clients -- "TCP text protocol" --> Server
     Server -- "handle_client(stream, queue)" --> Handler
     Handler -- "parse_command(line)" --> Protocol

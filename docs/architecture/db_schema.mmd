@@ -1,0 +1,33 @@
+erDiagram
+    Queue ||--o{ Job : "moves Job across 3 RAM containers"
+    Queue ||--o| DbManager : "optional SQLite WAL"
+    DbManager ||--o{ queue_log : "appends and reads LogEntry rows"
+
+    Queue {
+        VecDeque pending_jobs "VecDeque of Job (FIFO waiting queue in RAM)"
+        HashMap inprogress_jobs "HashMap of u64 to Job (leased to workers in RAM)"
+        Vec failed_jobs "Vec of Job (set aside after max_attempts in RAM)"
+        u64 next_id "starts at 1, monotonic (max_id + 1 on recover)"
+        u64 timeout_secs "lease timeout in seconds (30)"
+        u32 max_attempts "retry limit (3)"
+        Option~DbManager~ db_manager "None in pure RAM tests, Some with SQLite"
+    }
+
+    Job {
+        u64 id PK "unique id >= 1"
+        String payload "Heap text"
+        u32 attempts "starts at 0, incremented on TAKE, preserved on retry"
+        Option~u64~ taken_at "Some(unix_secs) in inprogress_jobs, None otherwise"
+    }
+
+    DbManager {
+        Connection conn "rusqlite::Connection to queue.db"
+    }
+
+    queue_log {
+        INTEGER seq PK "AUTOINCREMENT event order"
+        TEXT action "ADD, TAKE, or CONFIRM"
+        INTEGER job_id "target job id"
+        TEXT payload "non-null on ADD"
+        INTEGER taken_at "non-null on TAKE"
+    }
