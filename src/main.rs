@@ -16,17 +16,19 @@ fn main() {
         }
     };
 
-    let entries = match db.read_all() {
-        Ok(entries) => entries,
+    let data = match db.read_all() {
+        Ok(data) => data,
         Err(e) => {
             eprintln!("Failed to read log from database: {e}");
             return;
         }
     };
 
-    let mut queue = Queue::recover(entries, 30, 3, Some(db));
+    let mut queue = Queue::recover(data, 30, 3, Some(db));
 
-    if let Err(e) = server::run("127.0.0.1:7878", &mut queue) {
-        eprintln!("Server error: {e}");
+    match server::run("127.0.0.1:8787", &mut queue) {
+        Ok(_) => {}, 
+        Err(e) => eprintln!("Server error: {e}"),
     }
+
 }

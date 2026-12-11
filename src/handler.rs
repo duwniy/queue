@@ -6,7 +6,7 @@ use std::io::{BufReader, Write, BufRead};
 pub fn handle_client(mut stream: TcpStream, queue: &mut Queue) {
     
     let mut reader = match stream.try_clone() {
-        Ok(flow) => BufReader::new(flow),
+        Ok(stream_clone) => BufReader::new(stream_clone),
         Err(e) => {
             eprintln!("Clone error: {e}");
             return;
@@ -18,7 +18,13 @@ pub fn handle_client(mut stream: TcpStream, queue: &mut Queue) {
     loop {
         line.clear();
 
-        let bytes = read_next_line(&mut line, &mut reader);
+        let bytes = match reader.read_line(&mut line) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                eprintln!("Read error: {e}");
+                0
+            }
+        };
 
         if bytes == 0 {
             break;
@@ -26,51 +32,47 @@ pub fn handle_client(mut stream: TcpStream, queue: &mut Queue) {
 
         let resp = response(&line, queue);
 
-        if let Err(e) = stream.write_all(resp.as_bytes()) {
-            eprintln!("Write error: {e}");
-            break;
-        }
-
-        if let Err(e) = stream.flush() {
-            eprintln!("Flush error: {e}");
-            break;
+        match stream.write_all(resp.as_bytes()) {
+            Ok(()) => {}
+            Err(e) => {
+                eprintln!("Write error: {e}");
+                break;
+            }
         }
     }
 }
 
-pub fn read_next_line(line: &mut String, buf_reader: &mut BufReader<TcpStream>) -> usize {
-    match buf_reader.read_line(line) {
-        Ok(n) => n,
-        Err(e) => {
-            eprintln!("Read error: {e}");
-            0
-        }
-    }
-}
-
-pub fn response(line: &str, queue: &mut Queue) -> String {
+fn response(line: &str, queue: &mut Queue) -> String {
     match parse_command(line) {
         Ok(Command::Add(payload)) => match queue.add(payload) {
-            Ok(id) => format!("OK {}\n", id),
-            Err(QueueError::StorageError(_)) => "ERR StorageError\n".to_string(),
-            Err(_) => "ERR QueueError\n".to_string(),
+            Ok(id) => format!("OK {id}\n"),
+            Err(e) => error_response(e),
         },
         Ok(Command::Take) => match queue.take() {
-            Ok(Some((id, payload))) => format!("JOB {} {}\n", id, payload),
+            Ok(Some((id, payload))) => format!("JOB {id} {payload}\n"),
             Ok(None) => "EMPTY\n".to_string(),
-            Err(QueueError::StorageError(_)) => "ERR StorageError\n".to_string(),
-            Err(_) => "ERR QueueError\n".to_string(),
+            Err(e) => error_response(e),
         },
         Ok(Command::Confirm(id)) => match queue.complete(id) {
             Ok(_) => "OK\n".to_string(),
-            Err(QueueError::JobNotInProgress) => "ERR JobNotInProgress\n".to_string(),
-            Err(QueueError::JobFailed) => "ERR JobFailed\n".to_string(),
-            Err(QueueError::JobNotFound) => "ERR JobNotFound\n".to_string(),
-            Err(QueueError::StorageError(_)) => "ERR StorageError\n".to_string(),
+            Err(e) => error_response(e),
         },
-        Err(msg) => format!("ERR {}\n", msg),
+        Err(msg) => format!("ERR {msg}\n"),
     }
 }
+
+fn error_response(error: QueueError) -> String {
+    let name = match error {
+        QueueError::JobNotInProgress => "JobNotInProgress",
+        QueueError::JobFailed => "JobFailed",
+        QueueError::JobNotFound => "JobNotFound",
+        QueueError::StorageError(_) => "StorageError",
+    };
+    format!("ERR {name}\n")
+}
+
+
+
 
 #[cfg(test)]
 mod tests {
